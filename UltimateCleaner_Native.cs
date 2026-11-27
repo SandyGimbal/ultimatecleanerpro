@@ -2803,6 +2803,39 @@ namespace UltimateDeepCleaner
                     "vm.heapSize=256\r\n",
                     sysImgRel, skinPath);
                 File.WriteAllText(Path.Combine(p8AvdDir, "config.ini"), cfgText, System.Text.Encoding.UTF8);
+
+                // Also repair any other existing AVDs (e.g. Pixel_4) so their system-image path & ColdBoot are valid
+                foreach (var iniFile in Directory.GetFiles(targetAvdRoot, "*.ini"))
+                {
+                    string baseName = Path.GetFileNameWithoutExtension(iniFile);
+                    if (baseName.Equals("Pixel_8", StringComparison.OrdinalIgnoreCase)) continue;
+                    string subAvd = Path.Combine(targetAvdRoot, baseName + ".avd");
+                    if (Directory.Exists(subAvd))
+                    {
+                        string fixedIni = string.Format(
+                            "avd.ini.encoding=UTF-8\r\npath={0}\r\npath.rel=avd\\{1}.avd\r\ntarget={2}\r\n",
+                            subAvd, baseName, apiTarget);
+                        File.WriteAllText(iniFile, fixedIni, System.Text.Encoding.UTF8);
+
+                        string subCfgPath = Path.Combine(subAvd, "config.ini");
+                        if (File.Exists(subCfgPath))
+                        {
+                            var lines = File.ReadAllLines(subCfgPath);
+                            for (int li = 0; li < lines.Length; li++)
+                            {
+                                if (lines[li].StartsWith("image.sysdir.1=", StringComparison.OrdinalIgnoreCase))
+                                    lines[li] = "image.sysdir.1=" + sysImgRel;
+                                else if (lines[li].StartsWith("target=", StringComparison.OrdinalIgnoreCase))
+                                    lines[li] = "target=" + apiTarget;
+                                else if (lines[li].StartsWith("fastboot.forceColdBoot=", StringComparison.OrdinalIgnoreCase))
+                                    lines[li] = "fastboot.forceColdBoot=yes";
+                                else if (lines[li].StartsWith("fastboot.forceFastBoot=", StringComparison.OrdinalIgnoreCase))
+                                    lines[li] = "fastboot.forceFastBoot=no";
+                            }
+                            File.WriteAllLines(subCfgPath, lines, System.Text.Encoding.UTF8);
+                        }
+                    }
+                }
             }
             catch { }
 
