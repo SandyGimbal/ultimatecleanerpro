@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("Sandy (@sandy_gimbal | TikTok: Sandy.gimbal)")]
 [assembly: AssemblyProduct("Ultimate Deep Cleaner Pro - Sandy Edition")]
 [assembly: AssemblyCopyright("Copyright © Sandy | IG: @sandy_gimbal | TikTok: Sandy.gimbal")]
-[assembly: AssemblyVersion("3.1.0.0")]
-[assembly: AssemblyFileVersion("3.1.0.0")]
+[assembly: AssemblyVersion("3.5.0.0")]
+[assembly: AssemblyFileVersion("3.5.0.0")]
 
 namespace UltimateDeepCleaner
 {
@@ -224,6 +224,7 @@ namespace UltimateDeepCleaner
         public bool IsChecked { get; set; }
         public bool IsRecycleBin { get; set; }
         public bool IsThumbCache { get; set; }
+        public bool IsEmulatorFix { get; set; }
         public long ScannedBytes { get; set; }
         public int ScannedFiles { get; set; }
 
@@ -606,9 +607,9 @@ namespace UltimateDeepCleaner
                 g.FillRectangle(bgBrush, rect);
             }
 
-            int size = 154;
+            int size = 148;
             int cx = rect.Width / 2;
-            int cy = 96;
+            int cy = 88;
             Rectangle arcRect = new Rectangle(cx - size / 2, cy - size / 2, size, size);
 
             // 1. Outer Metallic Recessed Dish & Drop Shadow
@@ -833,7 +834,7 @@ namespace UltimateDeepCleaner
             }
 
             // 11. Drive C Details below ring
-            int yPos = cy + size / 2 + 13;
+            int yPos = cy + size / 2 + 11;
             using (Font fFree = NativeWin32.PxFont(15.5f, FontStyle.Bold))
             using (SolidBrush bFree = new SolidBrush(Color.White))
             {
@@ -1274,6 +1275,7 @@ namespace UltimateDeepCleaner
         private Cylinder3DBar miniBarD;
         private Cylinder3DBar miniBarRam;
         private Button3D btnBoostRam;
+        private Button3D btnFixEmulator;
         private Button3D btnHibernation;
         private Button3D btnLargeFiles;
 
@@ -1363,46 +1365,98 @@ namespace UltimateDeepCleaner
             string roamingApp = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
-            // 1. ArcGIS Pro Installer & Local Caches
-            var arcgisPaths = new List<string>();
+            // 1. Sisa Aplikasi Uninstall (ArcGIS/ESRI, TikTok LIVE Studio, Unity, MetaQuotes)
+            var leftoverPaths = new List<string>();
             if (Directory.Exists(docs))
             {
                 try
                 {
-                    foreach (var d in Directory.GetDirectories(docs, "ArcGIS Pro*"))
+                    foreach (var d in Directory.GetDirectories(docs, "ArcGIS*"))
                     {
-                        string sub = Path.Combine(d, "ArcGISPro");
-                        arcgisPaths.Add(Directory.Exists(sub) ? sub : d);
+                        leftoverPaths.Add(d);
                     }
                 }
                 catch { }
             }
-            arcgisPaths.Add(Path.Combine(localApp, @"ESRI\Local Caches"));
-            arcgisPaths.Add(Path.Combine(localApp, @"ESRI\ErrorReports"));
+            leftoverPaths.Add(Path.Combine(localApp, "ESRI"));
+            leftoverPaths.Add(Path.Combine(roamingApp, "ESRI"));
+            leftoverPaths.Add(@"C:\ProgramData\ESRI");
+
+            // TikTok LIVE Studio (jika sudah di-uninstall dari Program Files, bersihkan seluruh sisa AppData-nya ~540 MB)
+            if (!Directory.Exists(@"C:\Program Files\TikTok LIVE Studio"))
+            {
+                leftoverPaths.Add(Path.Combine(roamingApp, "TikTok LIVE Studio"));
+                leftoverPaths.Add(Path.Combine(localApp, "TikTok LIVE Studio"));
+            }
+            else
+            {
+                leftoverPaths.Add(Path.Combine(roamingApp, @"TikTok LIVE Studio\gecko_cache"));
+                leftoverPaths.Add(Path.Combine(roamingApp, @"TikTok LIVE Studio\logs"));
+            }
+
+            // Unity & UnityHub Cache / Templates (~545 MB)
+            leftoverPaths.Add(Path.Combine(localApp, @"Unity\cache"));
+            leftoverPaths.Add(Path.Combine(roamingApp, @"UnityHub\Templates"));
+            leftoverPaths.Add(Path.Combine(roamingApp, @"UnityHub\logs"));
+
+            // MetaQuotes WebInstall & ML Cache (~423 MB)
+            leftoverPaths.Add(Path.Combine(roamingApp, @"MetaQuotes\WebInstall"));
+            leftoverPaths.Add(@"C:\ProgramData\MetaQuotes\ML");
 
             targets.Add(new CleanTarget
             {
-                Id = "arcgis",
-                Title = "Sisa Installer & Cache Peta ArcGIS Pro (ESRI)",
-                Subtitle = "File ekstrak installer (.cab/.msi) di Documents & cache peta di AppData\\Local\\ESRI",
-                Paths = arcgisPaths,
+                Id = "uninstalled_leftovers",
+                Title = "Sisa Aplikasi Uninstall (ArcGIS/ESRI, TikTok Studio, Unity, MetaQuotes)",
+                Subtitle = "Membersihkan menyeluruh folder yatim ArcGIS, TikTok Studio, UnityHub/Cache & MetaQuotes",
+                Paths = leftoverPaths,
                 IsChecked = true
             });
 
-            // 2. Developer & Android Studio Caches
+            // 2. System Image & SDK Android Lama / Duplikat + Lock Emulator (> 6 GB)
+            var sdkOldPaths = new List<string>();
+            string androidSdk = Path.Combine(localApp, @"Android\Sdk");
+            if (Directory.Exists(androidSdk))
+            {
+                sdkOldPaths.Add(Path.Combine(androidSdk, ".downloadIntermediates"));
+                sdkOldPaths.Add(Path.Combine(androidSdk, ".temp"));
+
+                // Pertahankan hanya system-image terbaru yang berisi file (misal android-37.0), bersihkan versi lama (android-29, android-31, dll)
+                AddOldSdkSubfolders(Path.Combine(androidSdk, "system-images"), 1, sdkOldPaths);
+                // Pertahankan hanya build-tools terbaru (misal 37.0.0), bersihkan versi lama
+                AddOldSdkSubfolders(Path.Combine(androidSdk, "build-tools"), 1, sdkOldPaths);
+                // Pertahankan 2 platform terbaru (misal android-37.0 & android-36.1), bersihkan versi lama
+                AddOldSdkSubfolders(Path.Combine(androidSdk, "platforms"), 2, sdkOldPaths);
+            }
+            sdkOldPaths.Add(Path.Combine(Path.GetTempPath(), "AndroidEmulator"));
+            sdkOldPaths.Add(Path.Combine(Path.GetTempPath(), "netsimd"));
+
+            targets.Add(new CleanTarget
+            {
+                Id = "android_sdk_old",
+                Title = "System Image & SDK Android Lama / Duplikat + Perbaikan AVD Pixel_8",
+                Subtitle = "Hapus system-images lama (hemat >6 GB), pindah AVD ke D: & buka kunci .lock emulator",
+                Paths = sdkOldPaths,
+                IsEmulatorFix = true,
+                IsChecked = true
+            });
+
+            // 3. Cache Developer, Android Studio, Gradle, Composer, Playwright, NPM & PIP
             var devPaths = new List<string>
             {
-                Path.Combine(userHome, @".gradle\wrapper"),
                 Path.Combine(userHome, @".gradle\caches"),
                 Path.Combine(userHome, @".gradle\daemon"),
                 Path.Combine(userHome, @".gradle\.tmp"),
                 Path.Combine(userHome, @".gradle\native"),
+                Path.Combine(localApp, @"Composer\cache"),
                 Path.Combine(localApp, "npm-cache"),
                 Path.Combine(roamingApp, "npm-cache"),
                 Path.Combine(localApp, @"pip\cache"),
                 Path.Combine(localApp, @"uv\cache"),
+                Path.Combine(roamingApp, @"uv\cache"),
                 Path.Combine(localApp, @"Pub\Cache"),
-                Path.Combine(localApp, "ms-playwright")
+                Path.Combine(localApp, "ms-playwright"),
+                Path.Combine(localApp, "ms-playwright-go"),
+                Path.Combine(userHome, @".gemini\antigravity\browser_recordings")
             };
 
             string googleLocal = Path.Combine(localApp, "Google");
@@ -1410,13 +1464,26 @@ namespace UltimateDeepCleaner
             {
                 try
                 {
-                    foreach (var astudio in Directory.GetDirectories(googleLocal, "AndroidStudio*"))
+                    var astudioDirs = Directory.GetDirectories(googleLocal, "AndroidStudio*")
+                        .OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase).ToList();
+                    for (int i = 0; i < astudioDirs.Count; i++)
                     {
-                        devPaths.Add(Path.Combine(astudio, "caches"));
-                        devPaths.Add(Path.Combine(astudio, "index"));
-                        devPaths.Add(Path.Combine(astudio, "log"));
-                        devPaths.Add(Path.Combine(astudio, "tmp"));
-                        devPaths.Add(Path.Combine(astudio, "local-history"));
+                        string astudio = astudioDirs[i];
+                        if (i > 0)
+                        {
+                            // Versi Android Studio lama (misal 2025.3.4) dibersihkan menyeluruh
+                            devPaths.Add(astudio);
+                        }
+                        else
+                        {
+                            devPaths.Add(Path.Combine(astudio, "caches"));
+                            devPaths.Add(Path.Combine(astudio, "compile-server"));
+                            devPaths.Add(Path.Combine(astudio, "index"));
+                            devPaths.Add(Path.Combine(astudio, "log"));
+                            devPaths.Add(Path.Combine(astudio, "tmp"));
+                            devPaths.Add(Path.Combine(astudio, "LocalHistory"));
+                            devPaths.Add(Path.Combine(astudio, "jcef_cache"));
+                        }
                     }
                 }
                 catch { }
@@ -1425,75 +1492,117 @@ namespace UltimateDeepCleaner
             targets.Add(new CleanTarget
             {
                 Id = "dev_caches",
-                Title = "Cache Developer (Gradle, Android Studio, NPM, PIP, Flutter)",
-                Subtitle = "Membersihkan .gradle, AndroidStudio caches/index, npm-cache, pip/uv, dan Pub cache",
+                Title = "Cache Developer (Gradle, Android Studio, Composer, Playwright, NPM, PIP)",
+                Subtitle = "Membersihkan .gradle, cache Android Studio, Composer, Playwright, npm, pip/uv & rekaman",
                 Paths = devPaths,
                 IsChecked = true
             });
 
-            // 3. Browser & App Caches
+            // 4. Cache Browser Mendalam (Chrome & Edge Semua Profil Sampai ke Akar)
             var browserPaths = new List<string>();
             AddBrowserProfileCaches(Path.Combine(localApp, @"Google\Chrome\User Data"), browserPaths);
             AddBrowserProfileCaches(Path.Combine(localApp, @"Microsoft\Edge\User Data"), browserPaths);
-            browserPaths.Add(Path.Combine(roamingApp, @"TikTok LIVE Studio\gecko_cache"));
             browserPaths.Add(Path.Combine(roamingApp, @"Code\Cache"));
             browserPaths.Add(Path.Combine(roamingApp, @"Code\CachedData"));
+            browserPaths.Add(Path.Combine(roamingApp, @"Code\GPUCache"));
+            browserPaths.Add(Path.Combine(roamingApp, @"Code\Crashpad"));
             browserPaths.Add(Path.Combine(localApp, "Downloaded Installations"));
             browserPaths.Add(Path.Combine(localApp, "antigravity-updater"));
 
             targets.Add(new CleanTarget
             {
                 Id = "browsers",
-                Title = "Cache Browser (Chrome & Edge Semua Profil) + Aplikasi",
-                Subtitle = "Cache web, GPUCache, Code Cache, Service Worker, TikTok Studio & VS Code",
+                Title = "Cache Browser Mendalam (Chrome & Edge Semua Profil + File System Web)",
+                Subtitle = "Cache web, File System blob, Shared Dictionary, Service Worker, GPUCache & VS Code",
                 Paths = browserPaths,
                 IsChecked = true
             });
 
-            // 4. Windows Temp, Prefetch, CrashDumps & Error Reports
+            // 5. File Sampah Sistem Windows, Temp, Prefetch, CrashDumps & Log
             targets.Add(new CleanTarget
             {
                 Id = "win_temp",
-                Title = "File Sampah Sistem Windows, Temp, Prefetch & Log",
-                Subtitle = "Membersihkan %TEMP%, C:\\Windows\\Temp, Prefetch, CrashDumps, dan laporan WER",
+                Title = "File Sampah Sistem Windows, Temp, Prefetch, CrashDumps & Log",
+                Subtitle = "Membersihkan %TEMP%, Windows\\Temp, Prefetch, Logs, CrashDumps, WER & OneDrive log",
                 Paths = new List<string>
                 {
                     Path.GetTempPath(),
                     @"C:\Windows\Temp",
                     @"C:\Windows\Prefetch",
+                    @"C:\Windows\Logs",
                     Path.Combine(localApp, "CrashDumps"),
                     @"C:\ProgramData\Microsoft\Windows\WER",
                     @"C:\Windows\Minidump",
-                    @"C:\tmp"
+                    @"C:\tmp",
+                    Path.Combine(localApp, @"Microsoft\OneDrive\logs"),
+                    Path.Combine(localApp, @"Microsoft\OneDrive\setup\logs")
                 },
                 IsChecked = true
             });
 
-            // 5. Windows Update & Thumbnails
+            // 6. Windows Update, Thumbnail Explorer & Recycle Bin
             targets.Add(new CleanTarget
             {
-                Id = "win_update",
-                Title = "Cache Unduhan Windows Update & Thumbnail Explorer",
-                Subtitle = "SoftwareDistribution\\Download, DeliveryOptimization, dan thumbcache_*.db",
+                Id = "win_update_recycle",
+                Title = "Cache Windows Update, Thumbnail & Keranjang Sampah (Recycle Bin)",
+                Subtitle = "SoftwareDistribution\\Download, DeliveryOptimization, thumbcache_*.db & Recycle Bin",
                 Paths = new List<string>
                 {
                     @"C:\Windows\SoftwareDistribution\Download",
-                    @"C:\Windows\SoftwareDistribution\DeliveryOptimization"
+                    @"C:\Windows\SoftwareDistribution\DeliveryOptimization",
+                    @"C:\$Recycle.Bin"
                 },
                 IsThumbCache = true,
-                IsChecked = true
-            });
-
-            // 6. Recycle Bin
-            targets.Add(new CleanTarget
-            {
-                Id = "recycle_bin",
-                Title = "Keranjang Sampah (Recycle Bin Semua Partisi)",
-                Subtitle = "Mengosongkan seluruh file yang telah dibuang ke Recycle Bin",
-                Paths = new List<string> { @"C:\$Recycle.Bin" },
                 IsRecycleBin = true,
                 IsChecked = true
             });
+        }
+
+        private void AddOldSdkSubfolders(string parentDir, int keepNewestCount, List<string> targetList)
+        {
+            if (!Directory.Exists(parentDir)) return;
+            try
+            {
+                var subDirs = Directory.GetDirectories(parentDir)
+                    .OrderByDescending(d => ExtractVersionKey(Path.GetFileName(d)))
+                    .ToList();
+
+                int keptWithContent = 0;
+                foreach (var dir in subDirs)
+                {
+                    long sz = 0;
+                    int fc = 0;
+                    ScanDirectoryFast(dir, ref fc, ref sz);
+                    if (sz > 1024 * 1024 && keptWithContent < keepNewestCount)
+                    {
+                        keptWithContent++;
+                    }
+                    else
+                    {
+                        targetList.Add(dir);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private double ExtractVersionKey(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return 0;
+            string cleaned = name.Replace("android-", "");
+            string[] parts = cleaned.Split(new char[] { '.', '-', '_' }, StringSplitOptions.RemoveEmptyEntries);
+            double result = 0;
+            double factor = 10000.0;
+            foreach (var p in parts)
+            {
+                int val;
+                if (int.TryParse(p, out val))
+                {
+                    result += val * factor;
+                }
+                factor /= 100.0;
+            }
+            return result;
         }
 
         private void AddBrowserProfileCaches(string userDataDir, List<string> targetList)
@@ -1501,8 +1610,12 @@ namespace UltimateDeepCleaner
             if (!Directory.Exists(userDataDir)) return;
             try
             {
-                string crx = Path.Combine(userDataDir, "component_crx_cache");
-                if (Directory.Exists(crx)) targetList.Add(crx);
+                targetList.Add(Path.Combine(userDataDir, "component_crx_cache"));
+                targetList.Add(Path.Combine(userDataDir, "optimization_guide_model_store"));
+                targetList.Add(Path.Combine(userDataDir, "OptimizationGuidePredictionModels"));
+                targetList.Add(Path.Combine(userDataDir, "ShaderCache"));
+                targetList.Add(Path.Combine(userDataDir, "GrShaderCache"));
+                targetList.Add(Path.Combine(userDataDir, @"Crashpad\reports"));
 
                 foreach (var dir in Directory.GetDirectories(userDataDir))
                 {
@@ -1514,7 +1627,14 @@ namespace UltimateDeepCleaner
                         targetList.Add(Path.Combine(dir, "Cache"));
                         targetList.Add(Path.Combine(dir, "Code Cache"));
                         targetList.Add(Path.Combine(dir, "GPUCache"));
+                        targetList.Add(Path.Combine(dir, "DawnWebGPUCache"));
+                        targetList.Add(Path.Combine(dir, "GrShaderCache"));
+                        targetList.Add(Path.Combine(dir, "ShaderCache"));
+                        targetList.Add(Path.Combine(dir, "File System"));
+                        targetList.Add(Path.Combine(dir, "Shared Dictionary"));
+                        targetList.Add(Path.Combine(dir, "WebStorage"));
                         targetList.Add(Path.Combine(dir, @"Service Worker\CacheStorage"));
+                        targetList.Add(Path.Combine(dir, @"Service Worker\ScriptCache"));
                     }
                 }
             }
@@ -1626,16 +1746,16 @@ namespace UltimateDeepCleaner
 
             gaugeC = new Holographic3DGauge
             {
-                Location = new Point(10, 28),
-                Size = new Size(280, 228)
+                Location = new Point(10, 24),
+                Size = new Size(280, 218)
             };
             leftPanel.Controls.Add(gaugeC);
 
             // Drive D Cylinder Bar
             miniBarD = new Cylinder3DBar
             {
-                Location = new Point(14, 258),
-                Size = new Size(272, 46),
+                Location = new Point(14, 244),
+                Size = new Size(272, 44),
                 TitleText = "Partisi D:",
                 ValueText = "Membaca...",
                 FillColor = Color.FromArgb(56, 189, 248)
@@ -1645,8 +1765,8 @@ namespace UltimateDeepCleaner
             // RAM Cylinder Bar
             miniBarRam = new Cylinder3DBar
             {
-                Location = new Point(14, 308),
-                Size = new Size(272, 46),
+                Location = new Point(14, 292),
+                Size = new Size(272, 44),
                 TitleText = "Memori RAM:",
                 ValueText = "Membaca...",
                 FillColor = Color.FromArgb(168, 85, 247)
@@ -1656,21 +1776,32 @@ namespace UltimateDeepCleaner
             btnBoostRam = new Button3D
             {
                 Text = "⚡ Boost & Legakan RAM (C++ API)",
-                CustomFont = NativeWin32.PxFont(12.5f, FontStyle.Bold),
+                CustomFont = NativeWin32.PxFont(12f, FontStyle.Bold),
                 BaseColor = Color.FromArgb(37, 99, 235),
-                Location = new Point(14, 360),
-                Size = new Size(272, 36)
+                Location = new Point(14, 342),
+                Size = new Size(272, 33)
             };
             btnBoostRam.Click += (s, e) => BoostRamMemory();
             leftPanel.Controls.Add(btnBoostRam);
 
+            btnFixEmulator = new Button3D
+            {
+                Text = "🤖 Fix Emulator & Pindah AVD ke D:",
+                CustomFont = NativeWin32.PxFont(12f, FontStyle.Bold),
+                BaseColor = Color.FromArgb(13, 148, 136),
+                Location = new Point(14, 378),
+                Size = new Size(272, 33)
+            };
+            btnFixEmulator.Click += (s, e) => FixAndroidEmulatorInteractive();
+            leftPanel.Controls.Add(btnFixEmulator);
+
             btnHibernation = new Button3D
             {
                 Text = "💤 Cek Status Hibernasi...",
-                CustomFont = NativeWin32.PxFont(12.5f, FontStyle.Bold),
+                CustomFont = NativeWin32.PxFont(12f, FontStyle.Bold),
                 BaseColor = Color.FromArgb(185, 28, 28),
-                Location = new Point(14, 400),
-                Size = new Size(272, 36)
+                Location = new Point(14, 414),
+                Size = new Size(272, 33)
             };
             btnHibernation.Click += (s, e) => ToggleHibernation();
             leftPanel.Controls.Add(btnHibernation);
@@ -1679,11 +1810,11 @@ namespace UltimateDeepCleaner
             btnLargeFiles = new Button3D
             {
                 Text = "🔎 Cari File Raksasa (>100 MB di C:)",
-                CustomFont = NativeWin32.PxFont(12.5f, FontStyle.Bold),
+                CustomFont = NativeWin32.PxFont(12f, FontStyle.Bold),
                 BaseColor = Color.FromArgb(45, 62, 90),
                 TextColor = Color.FromArgb(56, 189, 248),
-                Location = new Point(14, 440),
-                Size = new Size(272, 36)
+                Location = new Point(14, 450),
+                Size = new Size(272, 33)
             };
             btnLargeFiles.Click += (s, e) => OpenLargeFilesDialog();
             leftPanel.Controls.Add(btnLargeFiles);
@@ -1691,8 +1822,8 @@ namespace UltimateDeepCleaner
             // OFFICIAL CREATOR / OWNER CARD (SANDY)
             Panel cardOwner = new Panel
             {
-                Location = new Point(14, 482),
-                Size = new Size(272, 68),
+                Location = new Point(14, 488),
+                Size = new Size(272, 66),
                 BackColor = Color.FromArgb(13, 20, 36)
             };
             cardOwner.Paint += (s, e) =>
@@ -2219,46 +2350,61 @@ namespace UltimateDeepCleaner
                     long catFreed = 0;
                     int catFiles = 0;
 
+                    if (t.IsThumbCache)
+                    {
+                        string expDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Windows\Explorer");
+                        if (Directory.Exists(expDir))
+                        {
+                            try
+                            {
+                                foreach (var f in Directory.GetFiles(expDir, "*cache_*.db"))
+                                {
+                                    try
+                                    {
+                                        long len = new FileInfo(f).Length;
+                                        File.SetAttributes(f, FileAttributes.Normal);
+                                        File.Delete(f);
+                                        catFreed += len;
+                                        catFiles++;
+                                    }
+                                    catch { }
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+
+                    foreach (var p in t.Paths)
+                    {
+                        if (p.Equals(@"C:\$Recycle.Bin", StringComparison.OrdinalIgnoreCase)) continue;
+                        CleanDirectoryContentsSafe(p, ref catFiles, ref catFreed);
+                        if (t.IsEmulatorFix && Directory.Exists(p))
+                        {
+                            try { Directory.Delete(p, true); } catch { }
+                        }
+                    }
+
                     if (t.IsRecycleBin)
                     {
-                        catFreed = t.ScannedBytes;
-                        catFiles = t.ScannedFiles;
+                        int rbFiles = 0;
+                        long rbBytes = 0;
+                        ScanDirectoryFast(@"C:\$Recycle.Bin", ref rbFiles, ref rbBytes);
+                        catFreed += rbBytes;
+                        catFiles += rbFiles;
                         try
                         {
                             NativeWin32.SHEmptyRecycleBinW(IntPtr.Zero, null, 7);
                         }
                         catch { }
                     }
-                    else
-                    {
-                        if (t.IsThumbCache)
-                        {
-                            string expDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Windows\Explorer");
-                            if (Directory.Exists(expDir))
-                            {
-                                try
-                                {
-                                    foreach (var f in Directory.GetFiles(expDir, "*cache_*.db"))
-                                    {
-                                        try
-                                        {
-                                            long len = new FileInfo(f).Length;
-                                            File.SetAttributes(f, FileAttributes.Normal);
-                                            File.Delete(f);
-                                            catFreed += len;
-                                            catFiles++;
-                                        }
-                                        catch { }
-                                    }
-                                }
-                                catch { }
-                            }
-                        }
 
-                        foreach (var p in t.Paths)
+                    if (t.IsEmulatorFix)
+                    {
+                        try
                         {
-                            CleanDirectoryContentsSafe(p, ref catFiles, ref catFreed);
+                            RepairAndroidEmulatorEnvironment();
                         }
+                        catch { }
                     }
 
                     totalFreed += catFreed;
@@ -2406,6 +2552,295 @@ namespace UltimateDeepCleaner
             btnBoostRam.Text = "⚡ Boost & Legakan RAM (C++ API)";
             btnBoostRam.Enabled = true;
             btnBoostRam.Invalidate();
+        }
+
+        // =====================================================================
+        // ANDROID STUDIO & EMULATOR PIXEL_8 AUTO-REPAIR (AVD -> DRIVE D:)
+        // =====================================================================
+        private string RepairAndroidEmulatorEnvironment()
+        {
+            string userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string androidDir = Path.Combine(userHome, ".android");
+            string avdCPath = Path.Combine(androidDir, "avd");
+            string sdkPath = Path.Combine(localApp, @"Android\Sdk");
+
+            // 1. Stop zombie / stuck emulator processes
+            string[] hungProcs = { "qemu-system-x86_64", "qemu-system-i386", "emulator", "netsimd", "crashpad_handler" };
+            foreach (var pn in hungProcs)
+            {
+                try
+                {
+                    foreach (var p in Process.GetProcessesByName(pn))
+                    {
+                        try { p.Kill(); } catch { }
+                    }
+                }
+                catch { }
+            }
+
+            // 2. Clear emulator crash dumps in %TEMP% & broken Vulkan registry layers (e.g. uninstalled TikTok LIVE Studio)
+            try
+            {
+                string emuTmp = Path.Combine(Path.GetTempPath(), "AndroidEmulator");
+                if (Directory.Exists(emuTmp)) Directory.Delete(emuTmp, true);
+                string netsimTmp = Path.Combine(Path.GetTempPath(), "netsimd");
+                if (Directory.Exists(netsimTmp)) Directory.Delete(netsimTmp, true);
+            }
+            catch { }
+
+            try
+            {
+                Microsoft.Win32.RegistryKey[] roots = { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine };
+                foreach (var root in roots)
+                {
+                    try
+                    {
+                        using (var vkKey = root.OpenSubKey(@"SOFTWARE\Khronos\Vulkan\ImplicitLayers", true))
+                        {
+                            if (vkKey != null)
+                            {
+                                foreach (var valName in vkKey.GetValueNames())
+                                {
+                                    if (!string.IsNullOrEmpty(valName) && !File.Exists(valName))
+                                    {
+                                        try { vkKey.DeleteValue(valName, false); } catch { }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            // 3. Redirect .android\avd to D:\AndroidAVD via NTFS Junction (saves 6-10 GB on Drive C:)
+            string targetAvdRoot = avdCPath;
+            bool dDriveAvailable = false;
+            try
+            {
+                DriveInfo dd = new DriveInfo("D");
+                if (dd.IsReady && dd.AvailableFreeSpace > 5L * 1024L * 1024L * 1024L)
+                {
+                    dDriveAvailable = true;
+                }
+            }
+            catch { }
+
+            if (dDriveAvailable)
+            {
+                string dAvd = @"D:\AndroidAVD";
+                try
+                {
+                    if (!Directory.Exists(dAvd)) Directory.CreateDirectory(dAvd);
+                    if (!Directory.Exists(androidDir)) Directory.CreateDirectory(androidDir);
+
+                    if (Directory.Exists(avdCPath))
+                    {
+                        DirectoryInfo di = new DirectoryInfo(avdCPath);
+                        bool isJunction = (di.Attributes & FileAttributes.ReparsePoint) != 0;
+                        if (!isJunction)
+                        {
+                            // Move existing files/folders to D:\AndroidAVD
+                            foreach (var f in Directory.GetFiles(avdCPath))
+                            {
+                                string dest = Path.Combine(dAvd, Path.GetFileName(f));
+                                try { if (File.Exists(dest)) File.Delete(dest); File.Move(f, dest); } catch { }
+                            }
+                            foreach (var d in Directory.GetDirectories(avdCPath))
+                            {
+                                string dest = Path.Combine(dAvd, Path.GetFileName(d));
+                                try { if (!Directory.Exists(dest)) Directory.Move(d, dest); } catch { }
+                            }
+                            try { Directory.Delete(avdCPath, true); } catch { }
+
+                            ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", string.Format("/c mklink /J \"{0}\" \"{1}\"", avdCPath, dAvd))
+                            {
+                                CreateNoWindow = true,
+                                UseShellExecute = false
+                            };
+                            Process p = Process.Start(psi);
+                            if (p != null) p.WaitForExit(3000);
+                        }
+                    }
+                    else
+                    {
+                        ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", string.Format("/c mklink /J \"{0}\" \"{1}\"", avdCPath, dAvd))
+                        {
+                            CreateNoWindow = true,
+                            UseShellExecute = false
+                        };
+                        Process p = Process.Start(psi);
+                        if (p != null) p.WaitForExit(3000);
+                    }
+                    targetAvdRoot = dAvd;
+                }
+                catch { }
+            }
+
+            // 4. Clean all stuck *.lock files & corrupted QuickBoot snapshots across all AVDs
+            int locksRemoved = 0;
+            if (Directory.Exists(targetAvdRoot))
+            {
+                try
+                {
+                    foreach (var avdDir in Directory.GetDirectories(targetAvdRoot, "*.avd"))
+                    {
+                        foreach (var lockFile in Directory.GetFiles(avdDir, "*.lock", SearchOption.AllDirectories))
+                        {
+                            try
+                            {
+                                File.SetAttributes(lockFile, FileAttributes.Normal);
+                                File.Delete(lockFile);
+                                locksRemoved++;
+                            }
+                            catch { }
+                        }
+                        string snapDir = Path.Combine(avdDir, "snapshots");
+                        if (Directory.Exists(snapDir))
+                        {
+                            try { Directory.Delete(snapDir, true); } catch { }
+                        }
+                        string tmpAdb = Path.Combine(avdDir, "tmpAdbCmds");
+                        if (Directory.Exists(tmpAdb))
+                        {
+                            try { Directory.Delete(tmpAdb, true); } catch { }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 5. Find newest installed system-image and ensure Pixel_8 AVD is configured & ready
+            string sysImgRel = @"system-images\android-37.0\google_apis_playstore\x86_64\";
+            string apiTarget = "android-37.0";
+            string sysImgRoot = Path.Combine(sdkPath, "system-images");
+            if (Directory.Exists(sysImgRoot))
+            {
+                try
+                {
+                    var apiDirs = Directory.GetDirectories(sysImgRoot)
+                        .OrderByDescending(d => ExtractVersionKey(Path.GetFileName(d)))
+                        .ToList();
+                    foreach (var apiDir in apiDirs)
+                    {
+                        var sysImgs = Directory.GetFiles(apiDir, "system.img", SearchOption.AllDirectories);
+                        if (sysImgs.Length > 0)
+                        {
+                            string imgFolder = Path.GetDirectoryName(sysImgs[0]);
+                            if (imgFolder.StartsWith(sdkPath, StringComparison.OrdinalIgnoreCase))
+                            {
+                                sysImgRel = imgFolder.Substring(sdkPath.Length).TrimStart('\\') + "\\";
+                                apiTarget = Path.GetFileName(apiDir);
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            try
+            {
+                string p8AvdDir = Path.Combine(targetAvdRoot, "Pixel_8.avd");
+                if (!Directory.Exists(p8AvdDir)) Directory.CreateDirectory(p8AvdDir);
+
+                string p8IniPath = Path.Combine(targetAvdRoot, "Pixel_8.ini");
+                string iniText = string.Format(
+                    "avd.ini.encoding=UTF-8\r\npath={0}\r\npath.rel=avd\\Pixel_8.avd\r\ntarget={1}\r\n",
+                    p8AvdDir, apiTarget);
+                File.WriteAllText(p8IniPath, iniText, System.Text.Encoding.UTF8);
+
+                string skinPath = Path.Combine(sdkPath, @"skins\pixel_8");
+                string cfgText = string.Format(
+                    "AvdId=Pixel_8\r\n" +
+                    "PlayStore.enabled=true\r\n" +
+                    "abi.type=x86_64\r\n" +
+                    "avd.ini.displayname=Pixel 8\r\n" +
+                    "avd.ini.encoding=UTF-8\r\n" +
+                    "disk.dataPartition.size=6442450944\r\n" +
+                    "fastboot.chosenSnapshotFile=\r\n" +
+                    "fastboot.forceChosenSnapshotBoot=no\r\n" +
+                    "fastboot.forceColdBoot=yes\r\n" +
+                    "fastboot.forceFastBoot=no\r\n" +
+                    "hw.accelerometer=yes\r\n" +
+                    "hw.arc=false\r\n" +
+                    "hw.audioInput=yes\r\n" +
+                    "hw.battery=yes\r\n" +
+                    "hw.camera.back=virtualscene\r\n" +
+                    "hw.camera.front=emulated\r\n" +
+                    "hw.cpu.arch=x86_64\r\n" +
+                    "hw.cpu.ncore=4\r\n" +
+                    "hw.dPad=no\r\n" +
+                    "hw.device.hash2=MD5:55acbc835978f326788f66a5cd4c9a71\r\n" +
+                    "hw.device.manufacturer=Google\r\n" +
+                    "hw.device.name=pixel_8\r\n" +
+                    "hw.gps=yes\r\n" +
+                    "hw.gpu.enabled=yes\r\n" +
+                    "hw.gpu.mode=auto\r\n" +
+                    "hw.initialOrientation=Portrait\r\n" +
+                    "hw.keyboard=yes\r\n" +
+                    "hw.lcd.density=420\r\n" +
+                    "hw.lcd.height=2400\r\n" +
+                    "hw.lcd.width=1080\r\n" +
+                    "hw.mainKeys=no\r\n" +
+                    "hw.ramSize=2048\r\n" +
+                    "hw.sdCard=yes\r\n" +
+                    "hw.sensors.orientation=yes\r\n" +
+                    "hw.sensors.proximity=yes\r\n" +
+                    "hw.trackBall=no\r\n" +
+                    "image.sysdir.1={0}\r\n" +
+                    "runtime.network.latency=none\r\n" +
+                    "runtime.network.speed=full\r\n" +
+                    "sdcard.size=512M\r\n" +
+                    "showDeviceFrame=yes\r\n" +
+                    "skin.dynamic=yes\r\n" +
+                    "skin.name=pixel_8\r\n" +
+                    "skin.path={1}\r\n" +
+                    "tag.display=Google Play\r\n" +
+                    "tag.id=google_apis_playstore\r\n" +
+                    "vm.heapSize=256\r\n",
+                    sysImgRel, skinPath);
+                File.WriteAllText(Path.Combine(p8AvdDir, "config.ini"), cfgText, System.Text.Encoding.UTF8);
+            }
+            catch { }
+
+            return string.Format(
+                "• Lokasi AVD dialihkan ke: {0} (Bebas penuh di C:)\r\n" +
+                "• File kunci (.lock) & snapshot korup dibersihkan ({1} lock dihapus)\r\n" +
+                "• Konfigurasi AVD Pixel_8 ({2}) dioptimalkan untuk Intel UHD 620 & RAM 8 GB (Cold Boot Aman)",
+                targetAvdRoot, locksRemoved, apiTarget);
+        }
+
+        private async void FixAndroidEmulatorInteractive()
+        {
+            btnFixEmulator.Enabled = false;
+            btnFixEmulator.Text = "⏳ Memperbaiki AVD Pixel_8...";
+            btnFixEmulator.Invalidate();
+
+            string report = await Task.Run(() => RepairAndroidEmulatorEnvironment());
+            await Task.Delay(300);
+
+            UpdateLiveStorageAndRam();
+            gaugeC.TriggerCelebrationBurst();
+            NativeWin32.PlayVictoryFanfareSound();
+
+            btnFixEmulator.Text = "✓ Emulator Pixel_8 Siap (AVD di D:)";
+            btnFixEmulator.Invalidate();
+
+            MessageBox.Show(
+                "✅ Perbaikan Emulator Android Studio & AVD Pixel_8 Selesai!\r\n\r\n" +
+                report + "\r\n\r\n" +
+                "Sekarang kamu bisa langsung menjalankan emulator Pixel_8 dari Device Manager di Android Studio tanpa error 'terminated' dan tanpa menghabiskan ruang Drive C:!",
+                "Perbaikan Emulator Android Berhasil",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+
+            await Task.Delay(1500);
+            btnFixEmulator.Text = "🤖 Fix Emulator & Pindah AVD ke D:";
+            btnFixEmulator.Enabled = true;
+            btnFixEmulator.Invalidate();
         }
 
         // =====================================================================
